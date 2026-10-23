@@ -1,5 +1,9 @@
 # 시험서 비평 (2026-10-20)
 
+> 2026-10-23: 아래 두 `.md` 는 지웠다. 시험 항목 정본은 `doc/test/test-items.yaml`, 시험자에게는
+> `doc/test/build_test_xlsx.py` 로 만든 엑셀(`doc/test/WIZnet-S2E-Tool-시험서.xlsx`)을 준다.
+> 최근 변경 확인표는 YAML 의 `changes` 로 옮겼다. 이 문서는 당시 비평 기록으로 남긴다.
+
 대상: `doc/TEST-SCENARIO-by-product-ko.md`(제품별 시험서, 730줄), `doc/TEST-PROCEDURE-since-v1.6.2.15-ko.md`(최근 변경 확인표, 357줄).
 방식: 문서를 다시 읽고, 같은 날 읽은 4port 펌웨어 소스와 대조했다. 아래 "사실"은 문서·소스에서 확인한 것이고, "판단"은 내 의견이다.
 
