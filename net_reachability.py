@@ -18,6 +18,7 @@
 import socket
 import subprocess
 import sys
+import time
 
 if sys.platform == "win32":
     import ctypes
@@ -104,3 +105,47 @@ def tcp_probe(dst_ip: str, port: int, timeout: float = 1.0) -> int:
             return 0
     except OSError:
         return 1
+
+
+def measure_tcp_probe(dst_ip, port, trials=10, timeout=5.0, interval=0.5,
+                      probe=None, clock=time.perf_counter, sleep=time.sleep):
+    """tcp_probe 를 trials 번 되풀이해 접속 지연 시간(ms)을 잰다.
+
+    제한 시간을 넉넉히(기본 5초) 줘서 "느릴 뿐 결국 접속되는" 장치의 실제 지연을 본다.
+    성공한 시도의 최단·최장·평균을 돌려준다 (실패는 시간 통계에서 뺀다 — 제한 시간에
+    걸린 값이라 지연이 아니다). 시도 사이에 interval 초 쉰다.
+
+    Returns:
+        dict: trials, ok, fail, min_ms, max_ms, mean_ms (성공이 없으면 None), samples=[(ok, ms)]
+    """
+    probe = probe or tcp_probe
+    samples = []
+    for i in range(trials):
+        t0 = clock()
+        rc = probe(dst_ip, port, timeout)
+        samples.append((rc == 0, (clock() - t0) * 1000.0))
+        if i + 1 < trials and interval > 0:
+            sleep(interval)
+    oks = [ms for ok, ms in samples if ok]
+    return {
+        "trials": trials,
+        "ok": len(oks),
+        "fail": trials - len(oks),
+        "min_ms": min(oks) if oks else None,
+        "max_ms": max(oks) if oks else None,
+        "mean_ms": sum(oks) / len(oks) if oks else None,
+        "samples": samples,
+    }
+
+
+def format_probe_report(dst_ip, port, stats):
+    """measure_tcp_probe 결과를 사람이 읽을 한 덩어리 글로 만든다."""
+    lines = [f"TCP probe {dst_ip}:{port}  {stats['ok']}/{stats['trials']} 성공, 실패 {stats['fail']}"]
+    if stats["ok"]:
+        lines.append(
+            f"  최단 {stats['min_ms']:.1f} ms / 최장 {stats['max_ms']:.1f} ms / 평균 {stats['mean_ms']:.1f} ms")
+    else:
+        lines.append("  성공한 시도가 없어 지연 통계를 낼 수 없다")
+    lines.append("  시도별: " + ", ".join(
+        f"{'ok' if ok else 'FAIL'} {ms:.0f}ms" for ok, ms in stats["samples"]))
+    return "\n".join(lines)

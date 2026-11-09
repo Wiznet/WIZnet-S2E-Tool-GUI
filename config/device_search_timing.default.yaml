@@ -84,6 +84,16 @@ search:
     # - 권장: 15 (네트워크 대역폭에 따라 조정)
     max_parallel_workers: 15
 
+    # TCP unicast(IP Address) 검색의 접속 가능 확인 — 한 번의 제한 시간 (초)
+    # - 설정 포트로 직접 TCP 연결을 시도하는 시간 (Scan Timeout 과는 별개)
+    # - 이 안에 연결되지 않으면 "Network unreachable" 후보가 된다
+    probe_timeout_sec: 1.0
+
+    # 확인에 실패했을 때 다시 확인하기 전에 기다리는 시간 (초)
+    # - 0 이면 다시 확인하지 않는다 (예전 동작)
+    # - 첫 접속이 느린 환경(ARP 해석 지연 등)에서 한 번 더 확인해 거짓 실패를 줄인다
+    probe_retry_delay_sec: 1.0
+
   # 반복 검색 (Retry Search)
   retry:
     # 반복 검색 간 딜레이 (밀리초)

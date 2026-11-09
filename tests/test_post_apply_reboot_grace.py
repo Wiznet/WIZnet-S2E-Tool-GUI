@@ -33,8 +33,13 @@ def win(qapp, monkeypatch):
     w.close()
 
 
-def _run(win, monkeypatch, probes, delay=2.5):
-    """tcp_probe 가 probes 순서대로 답하게 하고, sleep 호출 인자를 모아 돌려준다."""
+def _run(win, monkeypatch, probes, delay=2.5, probe_retry_delay=0.0):
+    """tcp_probe 가 probes 순서대로 답하게 하고, sleep 호출 인자를 모아 돌려준다.
+
+    probe_retry_delay 는 유예 구간 밖의 재확인 대기(search.tcp.probe_retry_delay_sec)다.
+    0 이면 예전 동작(유예 밖에서는 기다리지 않음)이라, 유예 구간 시험은 이 값에 영향받지 않는다.
+    (유예 밖 재확인 자체는 tests/test_tcp_probe_delay.py 가 다룬다)
+    """
     import main_gui
 
     answers = list(probes)
@@ -48,6 +53,7 @@ def _run(win, monkeypatch, probes, delay=2.5):
     monkeypatch.setattr(main_gui, "tcp_probe", fake_probe)
     monkeypatch.setattr(main_gui.time, "sleep", lambda s: sleeps.append(s))
     monkeypatch.setattr(win.timing_config, "get_phase3_post_apply_reboot_delay", lambda: delay)
+    monkeypatch.setattr(win.timing_config, "get_tcp_probe_retry_delay", lambda: probe_retry_delay)
     win.socket_config()
     return calls, sleeps
 
@@ -73,7 +79,7 @@ def test_grace_window_gives_up_after_one_retry(win, monkeypatch):
 
 
 def test_no_wait_outside_grace_window(win, monkeypatch):
-    """Apply 와 상관없는 평소 실패는 기다리지 않는다 — 검색이 느려지면 안 된다."""
+    """유예 밖 재확인 대기를 0 으로 두면 평소 실패는 기다리지 않는다(예전 동작)."""
     win._reboot_grace_until = 0.0
     calls, sleeps = _run(win, monkeypatch, probes=[1])
 

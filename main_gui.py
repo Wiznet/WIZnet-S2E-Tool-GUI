@@ -2678,6 +2678,50 @@ class WIZWindow(QMainWindow, main_window):
                 self.logger.debug(f"_close_datarefresh_sock: {e}")
         self._datarefresh_sock = None
 
+    def _probe_unicast_port(self, ip_addr, port):
+        """TCP unicast 검색 전에 설정 포트로 접속이 되는지 확인한다. 0=가능, 1=불가.
+
+        첫 확인이 실패하면 기다렸다가 한 번 더 확인한다 — 첫 접속이 느린 환경(ARP 해석 등)에서
+        거짓 "Network unreachable" 을 줄이려는 것이다. 기다리는 시간은
+        - IP 모드 변경 Apply 직후(리부팅 유예 구간)면 post_apply_reboot_delay_sec,
+        - 그 외에는 probe_retry_delay_sec (0 이면 다시 확인하지 않는다, 예전 동작).
+        확인 한 번의 제한 시간은 probe_timeout_sec 이다. 소요 시간을 로그에 남겨 지연을 잴 수 있다.
+        """
+        timeout = self.timing_config.get_tcp_probe_timeout()
+        t0 = time.time()
+        net_response = tcp_probe(ip_addr, port, timeout)
+        first_ms = (time.time() - t0) * 1000
+        if net_response == 0:
+            self.logger.info(f"TCP probe ok: {ip_addr}:{port} {first_ms:.0f}ms (timeout {timeout:g}s)")
+            return 0
+
+        in_grace = time.time() < self._reboot_grace_until
+        if in_grace:
+            # IP 모드 변경 Apply 직후(get_setting_result의 "Device rebooted" 분기)라 장치가
+            # 실제로 리부팅 중일 수 있다 — 포트가 잠깐 닫혀 있을 뿐인데 사용자에게는
+            # "장치 고장"처럼 보인다.
+            delay = self.timing_config.get_phase3_post_apply_reboot_delay()
+        else:
+            delay = self.timing_config.get_tcp_probe_retry_delay()
+        if not in_grace and delay <= 0:
+            self.logger.warning(
+                f"TCP probe failed: {ip_addr}:{port} {first_ms:.0f}ms (timeout {timeout:g}s), no re-probe")
+            return net_response
+
+        self.logger.warning(
+            f"TCP probe failed: {ip_addr}:{port} {first_ms:.0f}ms (timeout {timeout:g}s) → "
+            f"re-probe once after {delay:g}s{' (reboot grace)' if in_grace else ''}")
+        time.sleep(delay)
+        t1 = time.time()
+        net_response = tcp_probe(ip_addr, port, timeout)
+        second_ms = (time.time() - t1) * 1000
+        self.logger.info(
+            f"TCP re-probe {'ok' if net_response == 0 else 'failed'}: "
+            f"{ip_addr}:{port} {second_ms:.0f}ms")
+        if in_grace:
+            self._reboot_grace_until = 0.0
+        return net_response
+
     def socket_config(self):
         try:
             # Broadcast
@@ -2744,20 +2788,7 @@ class WIZWindow(QMainWindow, main_window):
                     # connect_over_tcp()가 할 일을 선점 확인하는 것이라 ping보다 정확하고
                     # (ping 성공해도 포트가 닫혀 있으면 설정은 못 함), ping.exe 서브프로세스/
                     # 콘솔창도 없다. (2026-10-14, net_reachability.py 참조)
-                    net_response = tcp_probe(ip_addr, port)
-                    if net_response != 0 and time.time() < self._reboot_grace_until:
-                        # IP 모드 변경 Apply 직후(get_setting_result의 "Device rebooted"
-                        # 분기)라 장치가 실제로 리부팅 중일 수 있다 — 포트가 잠깐
-                        # 닫혀 있을 뿐인데 사용자에게는 "장치 고장"처럼 보인다.
-                        # post_apply_reboot_delay_sec 만큼만 기다려 1회 재확인한다.
-                        _delay = self.timing_config.get_phase3_post_apply_reboot_delay()
-                        self.logger.info(
-                            f"TCP probe failed during reboot grace window, "
-                            f"retry once after {_delay:g}s: {ip_addr}"
-                        )
-                        time.sleep(_delay)
-                        net_response = tcp_probe(ip_addr, port)
-                        self._reboot_grace_until = 0.0
+                    net_response = self._probe_unicast_port(ip_addr, port)
                     if net_response == 0:
                         self.conf_sock = self.connect_over_tcp(ip_addr, port)
                         if self.conf_sock is None:
@@ -8124,6 +8155,34 @@ class WIZWindow(QMainWindow, main_window):
         )
         tcp_layout.addRow("Scan Timeout:", dialog.dspin_tcp_scan_timeout)
 
+        # TCP unicast(IP Address) 검색: 접속 가능 확인 제한 시간
+        dialog.dspin_tcp_probe_timeout = QDoubleSpinBox()
+        dialog.dspin_tcp_probe_timeout.setRange(0.5, 10.0)
+        dialog.dspin_tcp_probe_timeout.setSingleStep(0.5)
+        dialog.dspin_tcp_probe_timeout.setDecimals(1)
+        dialog.dspin_tcp_probe_timeout.setSuffix(" sec")
+        dialog.dspin_tcp_probe_timeout.setValue(config.get('tcp_probe_timeout', 1.0))
+        dialog.dspin_tcp_probe_timeout.setToolTip(
+            "TCP unicast (IP Address) search: time limit of one connection check to the device\n"
+            "If it does not connect within this time the check fails (Network unreachable)\n"
+            "Recommended: 1.0s (normal), 2.0s (slow network)"
+        )
+        tcp_layout.addRow("Unicast Probe Timeout:", dialog.dspin_tcp_probe_timeout)
+
+        # TCP unicast(IP Address) 검색: 실패 후 다시 확인하기 전 대기
+        dialog.dspin_tcp_probe_retry_delay = QDoubleSpinBox()
+        dialog.dspin_tcp_probe_retry_delay.setRange(0.0, 5.0)
+        dialog.dspin_tcp_probe_retry_delay.setSingleStep(0.5)
+        dialog.dspin_tcp_probe_retry_delay.setDecimals(1)
+        dialog.dspin_tcp_probe_retry_delay.setSuffix(" sec")
+        dialog.dspin_tcp_probe_retry_delay.setValue(config.get('tcp_probe_retry_delay', 1.0))
+        dialog.dspin_tcp_probe_retry_delay.setToolTip(
+            "TCP unicast (IP Address) search: wait before checking the connection once more\n"
+            "after the first check failed (0 = do not check again)\n"
+            "Recommended: 1.0s"
+        )
+        tcp_layout.addRow("Unicast Probe Retry Delay:", dialog.dspin_tcp_probe_retry_delay)
+
         # 최대 병렬 워커 수
         dialog.spin_tcp_max_workers = QSpinBox()
         dialog.spin_tcp_max_workers.setRange(1, 50)
@@ -8251,6 +8310,8 @@ class WIZWindow(QMainWindow, main_window):
             # TCP 설정
             'tcp_scan_timeout': dialog.dspin_tcp_scan_timeout.value(),
             'tcp_max_parallel_workers': dialog.spin_tcp_max_workers.value(),
+            'tcp_probe_timeout': dialog.dspin_tcp_probe_timeout.value(),
+            'tcp_probe_retry_delay': dialog.dspin_tcp_probe_retry_delay.value(),
 
             # UI 설정
             'pgbar_update_percent': dialog.spin_pgbar_update_step.value(),
@@ -8305,6 +8366,10 @@ class WIZWindow(QMainWindow, main_window):
                 self.timing_config.config.setdefault('search', {}).setdefault('phase3', {})['set_command_delay_ms'] = int(updates['phase3_set_command_delay_ms'])
             if 'tcp_scan_timeout' in updates:
                 self.timing_config.config.setdefault('search', {}).setdefault('tcp', {})['scan_timeout_sec'] = float(updates['tcp_scan_timeout'])
+            if 'tcp_probe_timeout' in updates:
+                self.timing_config.config.setdefault('search', {}).setdefault('tcp', {})['probe_timeout_sec'] = float(updates['tcp_probe_timeout'])
+            if 'tcp_probe_retry_delay' in updates:
+                self.timing_config.config.setdefault('search', {}).setdefault('tcp', {})['probe_retry_delay_sec'] = float(updates['tcp_probe_retry_delay'])
             # logging_level/logging_verbose_debug는 _on_config_file_changed()의 파일 감시가
             # YAML 저장 직후 자동으로 반영하므로 여기서 별도 동기화 불필요
 
@@ -8372,6 +8437,8 @@ class WIZWindow(QMainWindow, main_window):
                 # TCP 설정 기본값
                 dialog.dspin_tcp_scan_timeout.setValue(defaults['tcp']['scan_timeout_sec'])
                 dialog.spin_tcp_max_workers.setValue(defaults['tcp']['max_parallel_workers'])
+                dialog.dspin_tcp_probe_timeout.setValue(defaults['tcp']['probe_timeout_sec'])
+                dialog.dspin_tcp_probe_retry_delay.setValue(defaults['tcp']['probe_retry_delay_sec'])
 
                 # UI 설정 기본값 (device_search_config.py의 DEFAULTS['ui']에서 가져오기)
                 full_defaults = DeviceSearchConfig.DEFAULTS
@@ -8408,8 +8475,10 @@ class WIZWindow(QMainWindow, main_window):
                 phase3_cfg['set_command_delay_ms'] = defaults['phase3']['set_command_delay_ms']
                 phase3_cfg['set_response_timeout_sec'] = defaults['phase3']['set_response_timeout_sec']
                 phase3_cfg['set_response_timeout_5xx_sec'] = defaults['phase3']['set_response_timeout_5xx_sec']
-                self.timing_config.config.setdefault('search', {}).setdefault('tcp', {})['scan_timeout_sec'] = \
-                    defaults['tcp']['scan_timeout_sec']
+                tcp_cfg = self.timing_config.config.setdefault('search', {}).setdefault('tcp', {})
+                tcp_cfg['scan_timeout_sec'] = defaults['tcp']['scan_timeout_sec']
+                tcp_cfg['probe_timeout_sec'] = defaults['tcp']['probe_timeout_sec']
+                tcp_cfg['probe_retry_delay_sec'] = defaults['tcp']['probe_retry_delay_sec']
 
                 QtWidgets.QMessageBox.information(
                     dialog,

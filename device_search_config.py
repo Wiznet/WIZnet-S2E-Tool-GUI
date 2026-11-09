@@ -110,6 +110,8 @@ class DeviceSearchConfig:
             'tcp': {
                 'scan_timeout_sec': 2.0,
                 'max_parallel_workers': 15,
+                'probe_timeout_sec': 1.0,
+                'probe_retry_delay_sec': 1.0,
             },
             'retry': {
                 'delay_between_retries_ms': 100,
@@ -170,6 +172,8 @@ class DeviceSearchConfig:
         ('search', 'phase3', 'post_apply_reboot_delay_sec'): (0.0, 5.0),
         ('search', 'tcp', 'scan_timeout_sec'): (0.5, 10.0),
         ('search', 'tcp', 'max_parallel_workers'): (1, 50),
+        ('search', 'tcp', 'probe_timeout_sec'): (0.5, 10.0),
+        ('search', 'tcp', 'probe_retry_delay_sec'): (0.0, 5.0),
         ('ui', 'progress_bar', 'update_percent'): (1, 100),
         ('ui', 'progress_bar', 'auto_hide_delay_ms'): (0, 10000),
         ('search', 'options', 'expected_device_count'): (0, 1000),
@@ -532,6 +536,22 @@ class DeviceSearchConfig:
         """
         return self.config['search']['tcp']['max_parallel_workers']
 
+    def get_tcp_probe_timeout(self) -> float:
+        """TCP unicast 검색의 접속 가능 확인(tcp_probe) 한 번의 제한 시간 (초)
+
+        Returns:
+            float: 제한 시간 (초)
+        """
+        return float(self.config['search']['tcp']['probe_timeout_sec'])
+
+    def get_tcp_probe_retry_delay(self) -> float:
+        """tcp_probe 가 실패했을 때 다시 확인하기 전에 기다리는 시간 (초). 0 이면 다시 확인하지 않는다.
+
+        Returns:
+            float: 대기 시간 (초)
+        """
+        return float(self.config['search']['tcp']['probe_retry_delay_sec'])
+
     # ============================================================
     # UI 접근자
     # ============================================================
@@ -698,6 +718,8 @@ class DeviceSearchConfig:
             'phase3_post_apply_reboot_delay': self.get_phase3_post_apply_reboot_delay(),
             'tcp_scan_timeout': self.get_tcp_scan_timeout(),
             'tcp_max_parallel_workers': self.get_tcp_max_parallel_workers(),
+            'tcp_probe_timeout': self.get_tcp_probe_timeout(),
+            'tcp_probe_retry_delay': self.get_tcp_probe_retry_delay(),
             'pgbar_update_percent': self.get_pgbar_update_percent(),
             'pgbar_auto_hide_delay_ms': self.get_pgbar_auto_hide_delay_ms(),
             'expected_device_count': self.config.get('search', {}).get('options', {}).get('expected_device_count', 0),
@@ -807,6 +829,18 @@ class DeviceSearchConfig:
                 if not (0.5 <= value <= 10.0):
                     raise ValueError(f"tcp_scan_timeout must be 0.5~10.0, got {value}")
                 self.config['search']['tcp']['scan_timeout_sec'] = value
+
+            if 'tcp_probe_timeout' in updates:
+                value = float(updates['tcp_probe_timeout'])
+                if not (0.5 <= value <= 10.0):
+                    raise ValueError(f"tcp_probe_timeout must be 0.5~10.0, got {value}")
+                self.config['search']['tcp']['probe_timeout_sec'] = value
+
+            if 'tcp_probe_retry_delay' in updates:
+                value = float(updates['tcp_probe_retry_delay'])
+                if not (0.0 <= value <= 5.0):
+                    raise ValueError(f"tcp_probe_retry_delay must be 0.0~5.0, got {value}")
+                self.config['search']['tcp']['probe_retry_delay_sec'] = value
 
             if 'logging_level' in updates:
                 value = str(updates['logging_level']).upper()
