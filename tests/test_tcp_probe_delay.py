@@ -42,16 +42,16 @@ def _config(tmp_path, monkeypatch, user_yaml_text=None):
 def test_defaults_in_code_and_bundled_yaml_agree():
     d = DeviceSearchConfig.get_defaults()["tcp"]
     b = _bundled_tcp()
-    assert d["probe_timeout_sec"] == b["probe_timeout_sec"] == 1.0
+    assert d["probe_timeout_sec"] == b["probe_timeout_sec"] == 3.0
     assert d["probe_retry_delay_sec"] == b["probe_retry_delay_sec"] == 1.0
 
 
 def test_first_run_gets_defaults(tmp_path, monkeypatch):
     cfg = _config(tmp_path, monkeypatch)
-    assert cfg.get_tcp_probe_timeout() == 1.0
+    assert cfg.get_tcp_probe_timeout() == 3.0
     assert cfg.get_tcp_probe_retry_delay() == 1.0
     cur = cfg.get_current_values()
-    assert cur["tcp_probe_timeout"] == 1.0
+    assert cur["tcp_probe_timeout"] == 3.0
     assert cur["tcp_probe_retry_delay"] == 1.0
 
 
@@ -62,14 +62,14 @@ def test_old_user_config_without_new_keys_still_loads(tmp_path, monkeypatch):
     old["search"]["tcp"].pop("probe_timeout_sec")
     old["search"]["tcp"].pop("probe_retry_delay_sec")
     cfg = _config(tmp_path, monkeypatch, yaml.safe_dump(old, allow_unicode=True))
-    assert cfg.get_tcp_probe_timeout() == 1.0
+    assert cfg.get_tcp_probe_timeout() == 3.0
     assert cfg.get_tcp_probe_retry_delay() == 1.0
 
 
 def test_update_values_and_ranges(tmp_path, monkeypatch):
     cfg = _config(tmp_path, monkeypatch)
-    cfg.update_config_values({"tcp_probe_timeout": 3.0, "tcp_probe_retry_delay": 0.0})
-    assert cfg.get_tcp_probe_timeout() == 3.0
+    cfg.update_config_values({"tcp_probe_timeout": 5.0, "tcp_probe_retry_delay": 0.0})
+    assert cfg.get_tcp_probe_timeout() == 5.0
     assert cfg.get_tcp_probe_retry_delay() == 0.0
 
 

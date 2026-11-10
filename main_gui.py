@@ -8161,11 +8161,12 @@ class WIZWindow(QMainWindow, main_window):
         dialog.dspin_tcp_probe_timeout.setSingleStep(0.5)
         dialog.dspin_tcp_probe_timeout.setDecimals(1)
         dialog.dspin_tcp_probe_timeout.setSuffix(" sec")
-        dialog.dspin_tcp_probe_timeout.setValue(config.get('tcp_probe_timeout', 1.0))
+        dialog.dspin_tcp_probe_timeout.setValue(config.get('tcp_probe_timeout', 3.0))
         dialog.dspin_tcp_probe_timeout.setToolTip(
             "TCP unicast (IP Address) search: time limit of one connection check to the device\n"
             "If it does not connect within this time the check fails (Network unreachable)\n"
-            "Recommended: 1.0s (normal), 2.0s (slow network)"
+            "Recommended: 3.0s (normal; covers the OS connection retries, ~2s)\n"
+            "An unreachable address freezes the window for this long"
         )
         tcp_layout.addRow("Unicast Probe Timeout:", dialog.dspin_tcp_probe_timeout)
 

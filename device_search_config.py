@@ -110,7 +110,7 @@ class DeviceSearchConfig:
             'tcp': {
                 'scan_timeout_sec': 2.0,
                 'max_parallel_workers': 15,
-                'probe_timeout_sec': 1.0,
+                'probe_timeout_sec': 3.0,
                 'probe_retry_delay_sec': 1.0,
             },
             'retry': {
