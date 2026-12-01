@@ -2563,7 +2563,8 @@ class WIZWindow(QMainWindow, main_window):
     def _on_unicast_selected(self):
         if self.curr_mac:
             prof = self.dev_profile.get(self.curr_mac, {})
-            self._sync_search_ip(prof.get("LI") or prof.get("local_ip"))
+            # 키가 기종 계열마다 다르다: SEGCP "LI", WIZ550 "local_ip", WIZ1x0SR "ip"
+            self._sync_search_ip(prof.get("LI") or prof.get("local_ip") or prof.get("ip"))
         self.search_ipaddr.setEnabled(True)
         self.search_port.setEnabled(True)
         self._reset_retry_counter()
@@ -4249,6 +4250,7 @@ class WIZWindow(QMainWindow, main_window):
             self.curr_dev = self.WIZ1X0_DISPLAY_NAME
             self._show_wiz1x0_panel(True)
             self.fill_devinfo_1x0(self.dev_profile[macaddr])
+            self._sync_search_ip(self.dev_profile[macaddr].get('ip'))
             return
 
         # WIZ550: reuse existing generalTab (no dynamic panel)
@@ -5350,6 +5352,10 @@ class WIZWindow(QMainWindow, main_window):
             # SETC 응답 없거나 파싱 실패 시 → 전송한 값으로 프로파일 갱신
             if not updated and hasattr(self, '_last_1x0_board_dict') and mac in self.dev_profile:
                 self.dev_profile[mac].update(self._last_1x0_board_dict)
+            # 장치가 새 IP 로 재시작하므로 TCP unicast 접속 IP 도 옮긴다.
+            # 보낸 값으로 채운 경우 DHCP 로 바꿨다면 실제 IP 는 모른다 — 재검색이 필요하다.
+            if mac in self.dev_profile:
+                self._sync_search_ip(self.dev_profile[mac].get('ip'))
             self.statusbar.showMessage(" WIZ1x0SR settings complete — please re-run Device Search after the device restarts")
         else:
             self.statusbar.showMessage(" WIZ1x0SR settings failed — no response (SETC timeout)")
